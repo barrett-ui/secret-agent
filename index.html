@@ -1,0 +1,847 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SECRET AGENT — BD Operations</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><text y='28' font-size='28'>◆</text></svg>">
+  <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Source+Code+Pro:wght@300;400;500;600&display=swap" rel="stylesheet">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.9/babel.min.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body { background: #080c14; color: #e0e4ea; font-family: 'Source Code Pro', monospace; overflow-x: hidden; }
+    @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+    @keyframes slideUp { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: translateY(0); } }
+    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
+    @keyframes xpFloat { 0% { opacity: 1; transform: translateY(0); } 100% { opacity: 0; transform: translateY(-40px); } }
+    @keyframes glowPulse { 0%, 100% { box-shadow: 0 0 8px #c9a22733; } 50% { box-shadow: 0 0 20px #c9a22766; } }
+    @keyframes scanline { 0% { background-position: 0 -100vh; } 100% { background-position: 0 100vh; } }
+    @keyframes typeIn { from { width: 0; } to { width: 100%; } }
+    ::-webkit-scrollbar { width: 6px; } ::-webkit-scrollbar-track { background: transparent; } ::-webkit-scrollbar-thumb { background: #1c2333; border-radius: 3px; }
+    * { scrollbar-width: thin; scrollbar-color: #1c2333 transparent; }
+    input[type="text"] { background: #1a1f2e; border: 1px solid #2d3748; color: #b0b8c4; padding: 6px 10px; font-family: 'Source Code Pro', monospace; font-size: 12px; border-radius: 2px; outline: none; width: 100%; }
+    input[type="text"]:focus { border-color: #c9a22788; }
+    input[type="text"]::placeholder { color: #3d4a5c; }
+    .pin-input { background: transparent; border: none; border-bottom: 2px solid #c9a22744; color: #c9a227; font-family: 'Bebas Neue', sans-serif; font-size: 36px; letter-spacing: 16px; text-align: center; width: 180px; outline: none; caret-color: #c9a227; }
+    .pin-input:focus { border-bottom-color: #c9a227; }
+    .pin-dot { width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid #2d3748; transition: all 0.2s; }
+    .pin-dot.filled { background: #c9a227; border-color: #c9a227; box-shadow: 0 0 8px #c9a22744; }
+    .pin-error { animation: shake 0.4s ease; }
+    @keyframes shake { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-8px); } 75% { transform: translateX(8px); } }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+  <script type="text/babel">
+    const { useState, useEffect, useCallback, useRef } = React;
+
+    const STORAGE_KEY = "agent-bd-data";
+    const PIN_CODE = "0000";
+    const AUTH_KEY = "agent-bd-auth";
+
+    const CLEARANCE_LEVELS = [
+      { name: "RECRUIT", minXP: 0, color: "#7b8a9e" },
+      { name: "FIELD AGENT", minXP: 100, color: "#4a9ead" },
+      { name: "OPERATIVE", minXP: 400, color: "#2ecc71" },
+      { name: "SENIOR AGENT", minXP: 1000, color: "#c9a227" },
+      { name: "HANDLER", minXP: 2500, color: "#e67e22" },
+      { name: "STATION CHIEF", minXP: 5000, color: "#e74c3c" },
+      { name: "DIRECTOR", minXP: 10000, color: "#9b59b6" },
+      { name: "SHADOW COUNCIL", minXP: 20000, color: "#f1c40f" },
+    ];
+
+    const DAILY_MISSIONS = [
+      { id: "crm", label: "CRM opened — active pipeline reviewed", xp: 5, section: "PIPELINE PULSE" },
+      { id: "followups", label: "Follow-ups due today addressed", xp: 10, section: "PIPELINE PULSE" },
+      { id: "chartier", label: "Chartier — async check (blocked on anything?)", xp: 5, section: "PIPELINE PULSE" },
+      { id: "outbound", label: "Outbound action completed — WHO and WHAT logged", xp: 20, section: "OUTBOUND ACTION" },
+      { id: "distress", label: "Distressed company alerts reviewed", xp: 5, section: "SIGNAL SCAN" },
+      { id: "whale_scan", label: "New whale targets identified? → Added to list", xp: 8, section: "SIGNAL SCAN" },
+      { id: "linkedin_scan", label: "LinkedIn — scanned for relevant signals", xp: 5, section: "SIGNAL SCAN" },
+    ];
+
+    const OUTBOUND_TYPES = ["Cold outreach", "Warm follow-up", "Network touch", "Referral ask", "Content/visibility"];
+
+    const WEEKLY_MISSIONS = [
+      { id: "w_logs_review", label: "All BD Daily logs from this week reviewed", xp: 10, section: "PRE-BLOCK" },
+      { id: "w_whale_research", label: "Target company research completed", xp: 25, section: "WHALE HUNTING" },
+      { id: "w_angle", label: "Angle of approach defined — why RG, why now", xp: 20, section: "WHALE HUNTING" },
+      { id: "w_proposal", label: "Proposal draft or outline advanced", xp: 30, section: "WHALE HUNTING" },
+      { id: "w_decisionmaker", label: "Decision-maker identified, contact path mapped", xp: 20, section: "WHALE HUNTING" },
+      { id: "w_leadlist", label: "Lead list reviewed/refined with John", xp: 15, section: "MIDDLE MARKET OPS" },
+      { id: "w_outreach_seq", label: "Outreach sequences updated or launched", xp: 15, section: "MIDDLE MARKET OPS" },
+      { id: "w_conversion", label: "Conversion metrics reviewed", xp: 10, section: "MIDDLE MARKET OPS" },
+      { id: "w_pipeline_score", label: "Pipeline scored/updated — stage, probability, next action", xp: 15, section: "PIPELINE & SYSTEM" },
+      { id: "w_scorecard", label: "Weekly BD scorecard updated", xp: 10, section: "PIPELINE & SYSTEM" },
+    ];
+
+    const WEEKLY_FOCUS_TYPES = ["Whale research", "Proposal dev", "Market list build", "BD playbook", "Pipeline review", "Chartier sync"];
+
+    const MILESTONES = [
+      { id: "m_first_meeting", label: "First meeting secured with whale target", xp: 200, icon: "🎯" },
+      { id: "m_project_signed", label: "New advisory project signed", xp: 500, icon: "✍️" },
+      { id: "m_referral_alliance", label: "Referral alliance formalized with attorney", xp: 150, icon: "🤝" },
+      { id: "m_wp_10", label: "White paper sent to 10+ contacts", xp: 100, icon: "📄" },
+      { id: "m_bank_lal", label: "Regional bank lunch-and-learn completed", xp: 200, icon: "🏦" },
+      { id: "m_pe_healthcheck", label: "PE portfolio health check completed", xp: 150, icon: "🔍" },
+      { id: "m_linkedin_series", label: "First LinkedIn Situation Analysis published", xp: 75, icon: "📝" },
+      { id: "m_whale_landed", label: "Whale engagement signed — mission complete", xp: 1000, icon: "🐋" },
+      { id: "m_5_referrals", label: "5 referral alliances active", xp: 300, icon: "🕸️" },
+      { id: "m_daily_streak_30", label: "30-day BD Sortie streak achieved", xp: 500, icon: "🔥" },
+    ];
+
+    const WHALE_TARGETS = [
+      { id: "t_jitb", name: "JACK IN THE BOX", codename: "GOLDEN ARCH", sector: "QSR / Food Service" },
+      { id: "t_eddie", name: "EDDIE BAUER", codename: "NORTH FACE", sector: "Retail / Apparel" },
+      { id: "t_bazaar", name: "BAZAARVOICE", codename: "ECHO CHAMBER", sector: "Tech / SaaS" },
+      { id: "t_hyln", name: "HYLIION (HYLN)", codename: "CEDAR GHOST", sector: "EV / Industrial" },
+    ];
+
+    const AWARDS = [
+      { id: "a1", name: "New Catholic Book", xpRequired: 50, tier: 1 },
+      { id: "a2", name: "Chipotle Lunch Delivery", xpRequired: 100, tier: 1 },
+      { id: "a3", name: "$20 Free Spend", xpRequired: 150, tier: 1 },
+      { id: "a4", name: "Honest Mary's Lunch Delivery", xpRequired: 250, tier: 2 },
+      { id: "a5", name: "$50 Free Spend", xpRequired: 375, tier: 2 },
+      { id: "a6", name: "$100 Free Spend on Family", xpRequired: 500, tier: 2 },
+      { id: "a7", name: "$100 Cash", xpRequired: 700, tier: 3 },
+      { id: "a8", name: "$100 Free Spend on Samantha", xpRequired: 900, tier: 3 },
+      { id: "a9", name: "Game for Nintendo Switch", xpRequired: 1200, tier: 3 },
+      { id: "a10", name: "Tecovas Boots", xpRequired: 1600, tier: 4 },
+      { id: "a11", name: "$500 Cash", xpRequired: 2100, tier: 4 },
+      { id: "a12", name: "$500 Free Spend on Samantha", xpRequired: 2700, tier: 4 },
+      { id: "a13", name: "New Coffee Machine", xpRequired: 3500, tier: 4 },
+      { id: "a14", name: "$500 Cash", xpRequired: 4500, tier: 5 },
+      { id: "a15", name: "Laptop Upgrade (~$2K)", xpRequired: 6000, tier: 5 },
+      { id: "a16", name: "$5K Free Spend on Family", xpRequired: 8500, tier: 5 },
+      { id: "a17", name: "$5K Donation to Catholic Cause", xpRequired: 12000, tier: 5 },
+    ];
+
+    const TIER_NAMES = { 1: "ASSET", 2: "OPERATIVE", 3: "AGENT", 4: "HANDLER", 5: "DIRECTOR" };
+    const TIER_COLORS = { 1: "#7b8a9e", 2: "#4a9ead", 3: "#2ecc71", 4: "#c9a227", 5: "#e74c3c" };
+
+    const getToday = () => new Date().toISOString().split("T")[0];
+    const getWeekId = () => {
+      const d = new Date();
+      const start = new Date(d.getFullYear(), 0, 1);
+      const diff = d - start + (start.getTimezoneOffset() - d.getTimezoneOffset()) * 60000;
+      return d.getFullYear() + "-W" + Math.ceil(diff / 604800000).toString().padStart(2, "0");
+    };
+
+    const getClearance = (xp) => {
+      let level = CLEARANCE_LEVELS[0];
+      for (const l of CLEARANCE_LEVELS) { if (xp >= l.minXP) level = l; }
+      return level;
+    };
+    const getNextClearance = (xp) => {
+      for (const l of CLEARANCE_LEVELS) { if (xp < l.minXP) return l; }
+      return null;
+    };
+
+    const DEFAULT_STATE = {
+      totalXP: 0, dailyLogs: {}, weeklyLogs: {}, completedMilestones: [],
+      claimedAwards: [], revealedAwards: [], streak: { current: 0, best: 0, lastDate: null },
+      targetIntel: {}, outboundLog: {}, weeklyFocus: {},
+    };
+
+    // ─── PIN GATE ───────────────────────────────────────────
+    function PinGate({ onAuth }) {
+      const [pin, setPin] = useState("");
+      const [error, setError] = useState(false);
+      const inputRef = useRef(null);
+
+      useEffect(() => { inputRef.current && inputRef.current.focus(); }, []);
+
+      const handleChange = (e) => {
+        const val = e.target.value.replace(/\D/g, "").slice(0, 4);
+        setPin(val);
+        setError(false);
+        if (val.length === 4) {
+          if (val === PIN_CODE) {
+            localStorage.setItem(AUTH_KEY, Date.now().toString());
+            setTimeout(() => onAuth(), 200);
+          } else {
+            setError(true);
+            setTimeout(() => { setPin(""); setError(false); }, 600);
+          }
+        }
+      };
+
+      return (
+        <div style={{
+          minHeight: "100vh", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center",
+          background: "#080c14",
+          backgroundImage: "radial-gradient(ellipse at 50% 30%, #0d1520 0%, #080c14 70%)",
+        }}>
+          {/* Scanline overlay */}
+          <div style={{
+            position: "fixed", inset: 0, pointerEvents: "none", opacity: 0.03,
+            background: "repeating-linear-gradient(0deg, transparent, transparent 2px, #c9a227 2px, #c9a227 4px)",
+            backgroundSize: "100% 4px", animation: "scanline 8s linear infinite",
+          }} />
+
+          <div style={{ textAlign: "center", position: "relative", zIndex: 1 }}>
+            <div style={{ fontFamily: "'Bebas Neue', sans-serif", fontSize: 11, letterSpacing: 6, color: "#4a5568", marginBottom: 8 }}>
+              REZERVE GROUP · WOODGEN LLC
+            </div>
+            <div style={{ fontFamily: "'Bebas Neue', sans-serif", fontSize: 48, letterSpacing: 6, color: "#c9a227", lineHeight: 1, marginBottom: 4 }}>
+              SECRET AGENT
+            </div>
+            <div style={{ fontSize: 10, letterSpacing: 4, color: "#4a5568", marginBottom: 48 }}>
+              BUSINESS DEVELOPMENT OPERATIONS
+            </div>
+
+            <div style={{ marginBottom: 24 }}>
+              <div style={{ fontSize: 10, letterSpacing: 4, color: "#7b8a9e", marginBottom: 16 }}>
+                ENTER ACCESS CODE
+              </div>
+              <div className={error ? "pin-error" : ""} style={{ display: "inline-block" }}>
+                <input
+                  ref={inputRef}
+                  type="password"
+                  className="pin-input"
+                  value={pin}
+                  onChange={handleChange}
+                  maxLength={4}
+                  autoComplete="off"
+                  inputMode="numeric"
+                />
+              </div>
+              <div style={{ display: "flex", gap: 12, justifyContent: "center", marginTop: 16 }}>
+                {[0,1,2,3].map(i => (
+                  <div key={i} className={"pin-dot" + (pin.length > i ? " filled" : "")} />
+                ))}
+              </div>
+              {error && (
+                <div style={{ fontSize: 11, color: "#c0392b", letterSpacing: 2, marginTop: 12 }}>
+                  ACCESS DENIED
+                </div>
+              )}
+            </div>
+
+            <div style={{ fontSize: 9, color: "#2d3748", letterSpacing: 2, marginTop: 40 }}>
+              ◉ CLASSIFIED — AUTHORIZED PERSONNEL ONLY ◉
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    // ─── SHARED COMPONENTS ──────────────────────────────────
+    function CrosshairCorner({ position }) {
+      const base = { position: "absolute", width: 12, height: 12, borderColor: "#c9a227" };
+      const pos = {
+        tl: { top: -1, left: -1, borderTop: "2px solid", borderLeft: "2px solid" },
+        tr: { top: -1, right: -1, borderTop: "2px solid", borderRight: "2px solid" },
+        bl: { bottom: -1, left: -1, borderBottom: "2px solid", borderLeft: "2px solid" },
+        br: { bottom: -1, right: -1, borderBottom: "2px solid", borderRight: "2px solid" },
+      };
+      return <div style={{ ...base, ...pos[position] }} />;
+    }
+
+    function AgentCard({ children, title, subtitle, gold, noPad, style: extra }) {
+      return (
+        <div style={{
+          position: "relative", background: "#0d1117", border: "1px solid " + (gold ? "#c9a22744" : "#1c2333"),
+          padding: noPad ? 0 : 20, borderRadius: 2, ...extra,
+        }}>
+          <CrosshairCorner position="tl" /><CrosshairCorner position="tr" />
+          <CrosshairCorner position="bl" /><CrosshairCorner position="br" />
+          {title && (
+            <div style={{ marginBottom: subtitle ? 2 : 12, padding: noPad ? "16px 20px 0" : 0 }}>
+              <div style={{ fontFamily: "'Bebas Neue', sans-serif", fontSize: 16, letterSpacing: 3, color: gold ? "#c9a227" : "#7b8a9e" }}>{title}</div>
+              {subtitle && <div style={{ fontSize: 11, color: "#4a5568", fontFamily: "monospace", marginBottom: 12 }}>{subtitle}</div>}
+            </div>
+          )}
+          {children}
+        </div>
+      );
+    }
+
+    function XPBar({ current, max, label, color, height = 6 }) {
+      const pct = max > 0 ? Math.min((current / max) * 100, 100) : 0;
+      return (
+        <div>
+          {label && <div style={{ fontSize: 10, color: "#4a5568", fontFamily: "monospace", marginBottom: 3 }}>{label}</div>}
+          <div style={{ background: "#1a1f2e", borderRadius: 1, height: height, overflow: "hidden" }}>
+            <div style={{
+              height: "100%", width: pct + "%", borderRadius: 1,
+              background: "linear-gradient(90deg, " + (color || "#c9a227") + ", " + (color || "#dbb94a") + ")",
+              transition: "width 0.6s ease", boxShadow: "0 0 8px " + (color || "#c9a227") + "44",
+            }} />
+          </div>
+        </div>
+      );
+    }
+
+    function CheckItem({ checked, label, xp, onChange }) {
+      return (
+        <label style={{
+          display: "flex", alignItems: "flex-start", gap: 10, cursor: "pointer", padding: "6px 0",
+        }}>
+          <div style={{
+            width: 18, height: 18, minWidth: 18, border: "1.5px solid " + (checked ? "#c9a227" : "#2d3748"),
+            background: checked ? "#c9a22722" : "transparent", borderRadius: 2,
+            display: "flex", alignItems: "center", justifyContent: "center", marginTop: 1, transition: "all 0.2s",
+          }} onClick={onChange}>
+            {checked && <span style={{ color: "#c9a227", fontSize: 12, fontWeight: "bold" }}>✓</span>}
+          </div>
+          <span style={{
+            fontSize: 13, color: checked ? "#c9a227" : "#b0b8c4", fontFamily: "monospace",
+            textDecoration: checked ? "line-through" : "none", lineHeight: 1.4, transition: "color 0.2s",
+          }}>{label}</span>
+          <span style={{
+            marginLeft: "auto", fontSize: 11, color: checked ? "#c9a22788" : "#2d3748",
+            fontFamily: "monospace", whiteSpace: "nowrap",
+          }}>+{xp} XP</span>
+        </label>
+      );
+    }
+
+    function RevealAnimation({ onComplete, awardName }) {
+      const [phase, setPhase] = useState(0);
+      useEffect(() => {
+        const t1 = setTimeout(() => setPhase(1), 400);
+        const t2 = setTimeout(() => setPhase(2), 1200);
+        const t3 = setTimeout(() => setPhase(3), 2000);
+        return () => { clearTimeout(t1); clearTimeout(t2); clearTimeout(t3); };
+      }, []);
+      return (
+        <div style={{
+          position: "fixed", inset: 0, zIndex: 9999, display: "flex", alignItems: "center", justifyContent: "center",
+          background: "rgba(0,0,0,0.92)", animation: "fadeIn 0.3s ease",
+        }} onClick={phase >= 3 ? onComplete : undefined}>
+          <div style={{ textAlign: "center", maxWidth: 400 }}>
+            {phase >= 0 && (
+              <div style={{
+                fontFamily: "'Bebas Neue', sans-serif", fontSize: 14, letterSpacing: 6,
+                color: "#c0392b", marginBottom: 20,
+                animation: phase >= 1 ? "none" : "pulse 0.5s ease infinite",
+              }}>◉ DECRYPTING FILE ◉</div>
+            )}
+            {phase >= 1 && (
+              <div style={{
+                fontFamily: "'Bebas Neue', sans-serif", fontSize: 22, letterSpacing: 4,
+                color: "#c9a227", marginBottom: 8, animation: "slideUp 0.4s ease",
+              }}>CLASSIFIED ASSET UNLOCKED</div>
+            )}
+            {phase >= 2 && (
+              <div style={{
+                border: "2px solid #c9a227", padding: "24px 32px", margin: "16px auto",
+                background: "#0d1117", position: "relative", animation: "slideUp 0.4s ease",
+              }}>
+                <CrosshairCorner position="tl" /><CrosshairCorner position="tr" />
+                <CrosshairCorner position="bl" /><CrosshairCorner position="br" />
+                <div style={{ fontFamily: "'Bebas Neue', sans-serif", fontSize: 28, color: "#f0e6d2", letterSpacing: 2 }}>
+                  {awardName}
+                </div>
+              </div>
+            )}
+            {phase >= 3 && (
+              <div style={{ fontSize: 12, color: "#4a5568", fontFamily: "monospace", marginTop: 16, animation: "fadeIn 0.5s ease" }}>
+                [ CLICK TO DISMISS ]
+              </div>
+            )}
+          </div>
+        </div>
+      );
+    }
+
+    // ─── MAIN APP ───────────────────────────────────────────
+    function SecretAgentApp() {
+      const [state, setState] = useState(DEFAULT_STATE);
+      const [activeTab, setActiveTab] = useState("ops");
+      const [loaded, setLoaded] = useState(false);
+      const [revealingAward, setRevealingAward] = useState(null);
+      const [dailyRating, setDailyRating] = useState(0);
+      const [weeklyRating, setWeeklyRating] = useState(0);
+      const [outboundType, setOutboundType] = useState("");
+      const [targetName, setTargetName] = useState("");
+      const [weeklyFocusType, setWeeklyFocusType] = useState("");
+      const [flashXP, setFlashXP] = useState(null);
+
+      const today = getToday();
+      const weekId = getWeekId();
+
+      useEffect(() => {
+        try {
+          const saved = localStorage.getItem(STORAGE_KEY);
+          if (saved) {
+            const parsed = JSON.parse(saved);
+            setState(prev => ({ ...prev, ...parsed }));
+            if (parsed.dailyLogs && parsed.dailyLogs[today]) {
+              if (parsed.dailyLogs[today].rating) setDailyRating(parsed.dailyLogs[today].rating);
+              if (parsed.dailyLogs[today].outboundType) setOutboundType(parsed.dailyLogs[today].outboundType);
+              if (parsed.dailyLogs[today].targetName) setTargetName(parsed.dailyLogs[today].targetName);
+            }
+            if (parsed.weeklyLogs && parsed.weeklyLogs[weekId]) {
+              if (parsed.weeklyLogs[weekId].rating) setWeeklyRating(parsed.weeklyLogs[weekId].rating);
+              if (parsed.weeklyLogs[weekId].focusType) setWeeklyFocusType(parsed.weeklyLogs[weekId].focusType);
+            }
+          }
+        } catch(e) {}
+        setLoaded(true);
+      }, []);
+
+      const saveState = useCallback((newState) => {
+        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(newState)); } catch(e) {}
+      }, []);
+
+      const updateState = useCallback((updater) => {
+        setState(prev => {
+          const next = typeof updater === "function" ? updater(prev) : { ...prev, ...updater };
+          saveState(next);
+          return next;
+        });
+      }, [saveState]);
+
+      useEffect(() => {
+        if (!loaded) return;
+        const yesterday = new Date(Date.now() - 86400000).toISOString().split("T")[0];
+        updateState(prev => {
+          const s = { ...prev.streak };
+          if (s.lastDate === today) return prev;
+          if (s.lastDate && s.lastDate !== yesterday && s.lastDate !== today) { s.current = 0; }
+          return { ...prev, streak: s };
+        });
+      }, [loaded]);
+
+      const getDailyTasks = () => (state.dailyLogs[today] && state.dailyLogs[today].tasks) || [];
+      const getWeeklyTasks = () => (state.weeklyLogs[weekId] && state.weeklyLogs[weekId].tasks) || [];
+
+      const toggleDaily = (taskId, xp) => {
+        const current = getDailyTasks();
+        const isComplete = current.includes(taskId);
+        const newTasks = isComplete ? current.filter(t => t !== taskId) : [...current, taskId];
+        const xpDelta = isComplete ? -xp : xp;
+        if (!isComplete) { setFlashXP(xp); setTimeout(() => setFlashXP(null), 1000); }
+        updateState(prev => {
+          const newXP = Math.max(0, prev.totalXP + xpDelta);
+          const newStreak = { ...prev.streak };
+          if (!isComplete && newTasks.length >= 4) {
+            if (newStreak.lastDate !== today) {
+              const yesterday = new Date(Date.now() - 86400000).toISOString().split("T")[0];
+              newStreak.current = (newStreak.lastDate === yesterday) ? newStreak.current + 1 : 1;
+              newStreak.lastDate = today;
+              newStreak.best = Math.max(newStreak.best, newStreak.current);
+            }
+          }
+          return {
+            ...prev, totalXP: newXP, streak: newStreak,
+            dailyLogs: { ...prev.dailyLogs, [today]: { tasks: newTasks, rating: dailyRating, outboundType: outboundType, targetName: targetName } },
+          };
+        });
+      };
+
+      const toggleWeekly = (taskId, xp) => {
+        const current = getWeeklyTasks();
+        const isComplete = current.includes(taskId);
+        const newTasks = isComplete ? current.filter(t => t !== taskId) : [...current, taskId];
+        const xpDelta = isComplete ? -xp : xp;
+        if (!isComplete) { setFlashXP(xp); setTimeout(() => setFlashXP(null), 1000); }
+        updateState(prev => ({
+          ...prev, totalXP: Math.max(0, prev.totalXP + xpDelta),
+          weeklyLogs: { ...prev.weeklyLogs, [weekId]: { tasks: newTasks, rating: weeklyRating, focusType: weeklyFocusType } },
+        }));
+      };
+
+      const toggleMilestone = (m) => {
+        const done = state.completedMilestones.includes(m.id);
+        if (!done) { setFlashXP(m.xp); setTimeout(() => setFlashXP(null), 1200); }
+        updateState(prev => ({
+          ...prev, totalXP: Math.max(0, prev.totalXP + (done ? -m.xp : m.xp)),
+          completedMilestones: done ? prev.completedMilestones.filter(id => id !== m.id) : [...prev.completedMilestones, m.id],
+        }));
+      };
+
+      const revealAward = (award) => {
+        setRevealingAward(award);
+        updateState(prev => ({ ...prev, revealedAwards: [...(prev.revealedAwards || []), award.id] }));
+      };
+
+      const claimAward = (awardId) => {
+        updateState(prev => ({ ...prev, claimedAwards: [...(prev.claimedAwards || []), awardId] }));
+      };
+
+      const resetAll = () => {
+        if (confirm("⚠️ INITIATE FULL MEMORY WIPE? All progress will be permanently erased.")) {
+          setState(DEFAULT_STATE); saveState(DEFAULT_STATE);
+          setDailyRating(0); setWeeklyRating(0);
+        }
+      };
+
+      useEffect(() => {
+        if (!loaded) return;
+        updateState(prev => ({
+          ...prev,
+          dailyLogs: { ...prev.dailyLogs, [today]: { ...(prev.dailyLogs[today] || {}), rating: dailyRating, outboundType: outboundType, targetName: targetName } },
+        }));
+      }, [dailyRating, outboundType, targetName]);
+
+      const clearance = getClearance(state.totalXP);
+      const nextClearance = getNextClearance(state.totalXP);
+      const dailyTasks = getDailyTasks();
+      const weeklyTasks = getWeeklyTasks();
+
+      if (!loaded) {
+        return (
+          <div style={{ minHeight: "100vh", background: "#080c14", display: "flex", alignItems: "center", justifyContent: "center" }}>
+            <div style={{ fontFamily: "'Bebas Neue', sans-serif", fontSize: 18, letterSpacing: 6, color: "#c9a227", animation: "pulse 1.5s ease infinite" }}>
+              ◉ ESTABLISHING SECURE CONNECTION ◉
+            </div>
+          </div>
+        );
+      }
+
+      return (
+        <div style={{ minHeight: "100vh", background: "#080c14", backgroundImage: "radial-gradient(circle at 50% 50%, #0d111a 0%, #080c14 100%)" }}>
+          {flashXP && (
+            <div style={{ position: "fixed", top: 80, right: 30, zIndex: 100, fontFamily: "'Bebas Neue', sans-serif", fontSize: 24, color: "#c9a227", animation: "xpFloat 1s ease forwards", pointerEvents: "none" }}>
+              +{flashXP} XP
+            </div>
+          )}
+          {revealingAward && <RevealAnimation awardName={revealingAward.name} onComplete={() => setRevealingAward(null)} />}
+
+          {/* HEADER */}
+          <div style={{ background: "#0a0e18", borderBottom: "1px solid #1c2333", padding: "14px 24px", position: "sticky", top: 0, zIndex: 50 }}>
+            <div style={{ maxWidth: 960, margin: "0 auto" }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 12 }}>
+                <div>
+                  <div style={{ fontFamily: "'Bebas Neue', sans-serif", fontSize: 11, letterSpacing: 4, color: "#4a5568" }}>REZERVE GROUP · WOODGEN LLC</div>
+                  <div style={{ fontFamily: "'Bebas Neue', sans-serif", fontSize: 26, letterSpacing: 3, color: "#c9a227", lineHeight: 1 }}>SECRET AGENT</div>
+                  <div style={{ fontSize: 10, color: "#4a5568", letterSpacing: 2 }}>BUSINESS DEVELOPMENT OPERATIONS</div>
+                </div>
+                <div style={{ display: "flex", alignItems: "center", gap: 20, flexWrap: "wrap" }}>
+                  <div style={{ textAlign: "right" }}>
+                    <div style={{ fontSize: 10, color: "#4a5568", letterSpacing: 2 }}>CLEARANCE</div>
+                    <div style={{ fontFamily: "'Bebas Neue', sans-serif", fontSize: 16, color: clearance.color, letterSpacing: 2 }}>{clearance.name}</div>
+                  </div>
+                  <div style={{ minWidth: 140 }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 3 }}>
+                      <span style={{ fontSize: 10, color: "#4a5568", letterSpacing: 2 }}>INTEL XP</span>
+                      <span style={{ fontSize: 12, color: "#c9a227", fontWeight: 600 }}>{state.totalXP.toLocaleString()}</span>
+                    </div>
+                    <XPBar current={nextClearance ? state.totalXP - clearance.minXP : 1} max={nextClearance ? nextClearance.minXP - clearance.minXP : 1} color={clearance.color} />
+                    {nextClearance && <div style={{ fontSize: 9, color: "#3d4a5c", marginTop: 2, textAlign: "right" }}>{nextClearance.minXP - state.totalXP} XP to {nextClearance.name}</div>}
+                  </div>
+                  <div style={{ textAlign: "center" }}>
+                    <div style={{ fontSize: 10, color: "#4a5568", letterSpacing: 2 }}>STREAK</div>
+                    <div style={{ fontFamily: "'Bebas Neue', sans-serif", fontSize: 22, color: state.streak.current >= 7 ? "#e67e22" : state.streak.current >= 3 ? "#c9a227" : "#7b8a9e" }}>{state.streak.current}</div>
+                    <div style={{ fontSize: 9, color: "#3d4a5c" }}>BEST: {state.streak.best}</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* NAV */}
+          <div style={{ background: "#0a0e18", borderBottom: "1px solid #1c2333", padding: "0 24px" }}>
+            <div style={{ maxWidth: 960, margin: "0 auto", display: "flex", gap: 0 }}>
+              {[
+                { id: "ops", label: "◎ OPERATIONS" },
+                { id: "targets", label: "⊕ TARGETS" },
+                { id: "milestones", label: "★ MILESTONES" },
+                { id: "vault", label: "◆ THE VAULT" },
+              ].map(tab => (
+                <button key={tab.id} onClick={() => setActiveTab(tab.id)} style={{
+                  background: "transparent", border: "none",
+                  borderBottom: activeTab === tab.id ? "2px solid #c9a227" : "2px solid transparent",
+                  color: activeTab === tab.id ? "#c9a227" : "#4a5568",
+                  fontFamily: "'Bebas Neue', sans-serif", fontSize: 13, letterSpacing: 3,
+                  padding: "12px 18px", cursor: "pointer", transition: "all 0.2s",
+                }}>{tab.label}</button>
+              ))}
+            </div>
+          </div>
+
+          {/* CONTENT */}
+          <div style={{ maxWidth: 960, margin: "0 auto", padding: "24px 24px 80px" }}>
+
+            {/* OPERATIONS */}
+            {activeTab === "ops" && (
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 20 }}>
+                <AgentCard title="BD SORTIE" subtitle={today + " — " + dailyTasks.length + "/" + DAILY_MISSIONS.length + " COMPLETE"} gold>
+                  {["PIPELINE PULSE", "OUTBOUND ACTION", "SIGNAL SCAN"].map(section => (
+                    <div key={section} style={{ marginBottom: 16 }}>
+                      <div style={{ fontSize: 10, letterSpacing: 3, color: "#4a5568", marginBottom: 6, borderBottom: "1px solid #1a1f2e", paddingBottom: 4 }}>{section}</div>
+                      {DAILY_MISSIONS.filter(m => m.section === section).map(m => (
+                        <CheckItem key={m.id} checked={dailyTasks.includes(m.id)} label={m.label} xp={m.xp} onChange={() => toggleDaily(m.id, m.xp)} />
+                      ))}
+                      {section === "OUTBOUND ACTION" && (
+                        <div style={{ marginTop: 8, marginLeft: 28 }}>
+                          <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 8 }}>
+                            {OUTBOUND_TYPES.map(t => (
+                              <button key={t} onClick={() => setOutboundType(t)} style={{
+                                background: outboundType === t ? "#c9a22722" : "transparent",
+                                border: "1px solid " + (outboundType === t ? "#c9a227" : "#2d3748"),
+                                color: outboundType === t ? "#c9a227" : "#4a5568",
+                                fontSize: 10, padding: "3px 8px", borderRadius: 2, cursor: "pointer", fontFamily: "'Source Code Pro', monospace",
+                              }}>{t}</button>
+                            ))}
+                          </div>
+                          <input type="text" placeholder="Target name" value={targetName} onChange={e => setTargetName(e.target.value)} />
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                  <div style={{ marginTop: 12, borderTop: "1px solid #1a1f2e", paddingTop: 12 }}>
+                    <div style={{ fontSize: 10, letterSpacing: 3, color: "#4a5568", marginBottom: 8 }}>BD DAILY RATING</div>
+                    <div style={{ display: "flex", gap: 4 }}>
+                      {[1,2,3,4,5,6,7,8,9,10].map(n => (
+                        <button key={n} onClick={() => setDailyRating(n)} style={{
+                          width: 28, height: 28, background: dailyRating >= n ? "#c9a22733" : "transparent",
+                          border: "1px solid " + (dailyRating >= n ? "#c9a227" : "#2d3748"),
+                          color: dailyRating >= n ? "#c9a227" : "#3d4a5c",
+                          fontSize: 11, cursor: "pointer", borderRadius: 2, fontFamily: "monospace",
+                        }}>{n}</button>
+                      ))}
+                    </div>
+                  </div>
+                </AgentCard>
+
+                <AgentCard title="DEEP STRIKE" subtitle={weekId + " — " + weeklyTasks.length + "/" + WEEKLY_MISSIONS.length + " COMPLETE"} gold>
+                  <div style={{ marginBottom: 12 }}>
+                    <div style={{ fontSize: 10, letterSpacing: 3, color: "#4a5568", marginBottom: 6 }}>FOCUS TYPE</div>
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                      {WEEKLY_FOCUS_TYPES.map(t => (
+                        <button key={t} onClick={() => setWeeklyFocusType(t)} style={{
+                          background: weeklyFocusType === t ? "#c9a22722" : "transparent",
+                          border: "1px solid " + (weeklyFocusType === t ? "#c9a227" : "#2d3748"),
+                          color: weeklyFocusType === t ? "#c9a227" : "#4a5568",
+                          fontSize: 10, padding: "3px 8px", borderRadius: 2, cursor: "pointer", fontFamily: "'Source Code Pro', monospace",
+                        }}>{t}</button>
+                      ))}
+                    </div>
+                  </div>
+                  {["PRE-BLOCK", "WHALE HUNTING", "MIDDLE MARKET OPS", "PIPELINE & SYSTEM"].map(section => (
+                    <div key={section} style={{ marginBottom: 16 }}>
+                      <div style={{ fontSize: 10, letterSpacing: 3, color: "#4a5568", marginBottom: 6, borderBottom: "1px solid #1a1f2e", paddingBottom: 4 }}>{section}</div>
+                      {WEEKLY_MISSIONS.filter(m => m.section === section).map(m => (
+                        <CheckItem key={m.id} checked={weeklyTasks.includes(m.id)} label={m.label} xp={m.xp} onChange={() => toggleWeekly(m.id, m.xp)} />
+                      ))}
+                    </div>
+                  ))}
+                  <div style={{ marginTop: 12, borderTop: "1px solid #1a1f2e", paddingTop: 12 }}>
+                    <div style={{ fontSize: 10, letterSpacing: 3, color: "#4a5568", marginBottom: 8 }}>BD FOCUS RATING</div>
+                    <div style={{ display: "flex", gap: 4 }}>
+                      {[1,2,3,4,5,6,7,8,9,10].map(n => (
+                        <button key={n} onClick={() => setWeeklyRating(n)} style={{
+                          width: 28, height: 28, background: weeklyRating >= n ? "#c9a22733" : "transparent",
+                          border: "1px solid " + (weeklyRating >= n ? "#c9a227" : "#2d3748"),
+                          color: weeklyRating >= n ? "#c9a227" : "#3d4a5c",
+                          fontSize: 11, cursor: "pointer", borderRadius: 2, fontFamily: "monospace",
+                        }}>{n}</button>
+                      ))}
+                    </div>
+                  </div>
+                </AgentCard>
+              </div>
+            )}
+
+            {/* TARGETS */}
+            {activeTab === "targets" && (
+              <div>
+                <div style={{ fontSize: 10, letterSpacing: 4, color: "#4a5568", marginBottom: 16, textAlign: "center" }}>◉ CLASSIFIED — WHALE HUNTING INTELLIGENCE BOARD ◉</div>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
+                  {WHALE_TARGETS.map(target => {
+                    const intel = state.targetIntel[target.id] || {};
+                    return (
+                      <AgentCard key={target.id} noPad gold>
+                        <div style={{ padding: 20 }}>
+                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 12 }}>
+                            <div>
+                              <div style={{ fontSize: 10, color: "#4a5568", letterSpacing: 2, marginBottom: 2 }}>CODENAME: {target.codename}</div>
+                              <div style={{ fontFamily: "'Bebas Neue', sans-serif", fontSize: 20, color: "#c9a227", letterSpacing: 2 }}>{target.name}</div>
+                              <div style={{ fontSize: 11, color: "#7b8a9e" }}>{target.sector}</div>
+                            </div>
+                            <div style={{
+                              fontSize: 9, letterSpacing: 2, padding: "3px 8px", borderRadius: 2,
+                              background: intel.status === "engaged" ? "#27ae6022" : intel.status === "researching" ? "#c9a22722" : "#1a1f2e",
+                              color: intel.status === "engaged" ? "#27ae60" : intel.status === "researching" ? "#c9a227" : "#4a5568",
+                              border: "1px solid " + (intel.status === "engaged" ? "#27ae6044" : intel.status === "researching" ? "#c9a22744" : "#2d3748"),
+                            }}>{(intel.status || "STANDBY").toUpperCase()}</div>
+                          </div>
+                          {["Research complete", "Angle defined", "Entry points mapped", "Proposal drafted", "Contact initiated", "Meeting secured"].map((step) => {
+                            const done = (intel.steps || []).includes(step);
+                            return (
+                              <div key={step} style={{
+                                display: "flex", alignItems: "center", gap: 8, padding: "4px 0",
+                                cursor: "pointer", fontSize: 11, color: done ? "#c9a227" : "#3d4a5c",
+                              }} onClick={() => {
+                                updateState(prev => {
+                                  const ci = prev.targetIntel[target.id] || { steps: [], status: "standby" };
+                                  const cs = ci.steps || [];
+                                  const ns = done ? cs.filter(s => s !== step) : [...cs, step];
+                                  const nst = ns.length >= 5 ? "engaged" : ns.length >= 1 ? "researching" : "standby";
+                                  return { ...prev, targetIntel: { ...prev.targetIntel, [target.id]: { ...ci, steps: ns, status: nst } } };
+                                });
+                              }}>
+                                <div style={{
+                                  width: 14, height: 14, borderRadius: "50%",
+                                  border: "1.5px solid " + (done ? "#c9a227" : "#2d3748"),
+                                  background: done ? "#c9a22733" : "transparent",
+                                  display: "flex", alignItems: "center", justifyContent: "center",
+                                }}>{done && <span style={{ fontSize: 8 }}>✓</span>}</div>
+                                <span style={{ fontFamily: "monospace" }}>{step}</span>
+                              </div>
+                            );
+                          })}
+                          <div style={{ marginTop: 8 }}>
+                            <XPBar current={(intel.steps || []).length} max={6} label={(intel.steps || []).length + "/6 INTEL GATHERED"} color="#c9a227" height={4} />
+                          </div>
+                        </div>
+                      </AgentCard>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* MILESTONES */}
+            {activeTab === "milestones" && (
+              <div>
+                <div style={{ fontSize: 10, letterSpacing: 4, color: "#4a5568", marginBottom: 16, textAlign: "center" }}>◉ OPERATION MILESTONES — HIGH VALUE ACHIEVEMENTS ◉</div>
+                <AgentCard gold>
+                  <div style={{ display: "grid", gap: 8 }}>
+                    {MILESTONES.map(m => {
+                      const done = state.completedMilestones.includes(m.id);
+                      return (
+                        <div key={m.id} style={{
+                          display: "flex", alignItems: "center", gap: 14, padding: "10px 12px",
+                          background: done ? "#c9a22709" : "transparent", borderRadius: 2,
+                          border: "1px solid " + (done ? "#c9a22722" : "#1a1f2e"), cursor: "pointer", transition: "all 0.2s",
+                        }} onClick={() => toggleMilestone(m)}>
+                          <div style={{
+                            width: 36, height: 36, display: "flex", alignItems: "center", justifyContent: "center",
+                            fontSize: 20, background: done ? "#c9a22722" : "#1a1f2e", borderRadius: 2,
+                            border: "1px solid " + (done ? "#c9a22744" : "#2d3748"),
+                          }}>{m.icon}</div>
+                          <div style={{ flex: 1 }}>
+                            <div style={{ fontSize: 13, color: done ? "#c9a227" : "#b0b8c4", fontFamily: "monospace", textDecoration: done ? "line-through" : "none" }}>{m.label}</div>
+                          </div>
+                          <div style={{ fontFamily: "'Bebas Neue', sans-serif", fontSize: 16, color: done ? "#c9a22788" : "#2d3748", letterSpacing: 1 }}>+{m.xp} XP</div>
+                          <div style={{
+                            width: 22, height: 22, border: "1.5px solid " + (done ? "#c9a227" : "#2d3748"),
+                            background: done ? "#c9a22733" : "transparent", borderRadius: 2,
+                            display: "flex", alignItems: "center", justifyContent: "center",
+                          }}>{done && <span style={{ color: "#c9a227", fontSize: 12 }}>✓</span>}</div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </AgentCard>
+              </div>
+            )}
+
+            {/* VAULT */}
+            {activeTab === "vault" && (
+              <div>
+                <div style={{ fontSize: 10, letterSpacing: 4, color: "#4a5568", marginBottom: 4, textAlign: "center" }}>◉ CLASSIFIED ASSET VAULT ◉</div>
+                <div style={{ fontSize: 10, color: "#3d4a5c", marginBottom: 20, textAlign: "center" }}>Accumulate Intel XP to decrypt hidden rewards. Each file requires a minimum clearance threshold.</div>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: 14 }}>
+                  {AWARDS.map((award, i) => {
+                    const unlocked = state.totalXP >= award.xpRequired;
+                    const revealed = (state.revealedAwards || []).includes(award.id);
+                    const claimed = (state.claimedAwards || []).includes(award.id);
+                    const tierColor = TIER_COLORS[award.tier];
+                    return (
+                      <div key={award.id} style={{
+                        position: "relative", background: "#0d1117",
+                        border: "1px solid " + (claimed ? "#27ae6044" : unlocked ? "#c9a22744" : "#1c2333"),
+                        borderRadius: 2, overflow: "hidden",
+                        animation: unlocked && !revealed ? "glowPulse 2s ease infinite" : "none",
+                      }}>
+                        <CrosshairCorner position="tl" /><CrosshairCorner position="tr" />
+                        <CrosshairCorner position="bl" /><CrosshairCorner position="br" />
+                        <div style={{
+                          padding: "6px 12px", background: "#0a0e18", borderBottom: "1px solid #1a1f2e",
+                          display: "flex", justifyContent: "space-between", alignItems: "center",
+                        }}>
+                          <span style={{ fontSize: 9, letterSpacing: 2, color: tierColor }}>{TIER_NAMES[award.tier]} TIER</span>
+                          <span style={{ fontSize: 9, letterSpacing: 1, color: unlocked ? "#c9a227" : "#2d3748" }}>FILE-{String(i + 1).padStart(3, "0")}</span>
+                        </div>
+                        <div style={{ padding: "16px 12px", minHeight: 90, display: "flex", flexDirection: "column", justifyContent: "center", alignItems: "center", textAlign: "center" }}>
+                          {claimed ? (
+                            <React.Fragment>
+                              <div style={{ fontSize: 9, letterSpacing: 3, color: "#27ae60", marginBottom: 6 }}>✓ ASSET CLAIMED</div>
+                              <div style={{ fontFamily: "'Bebas Neue', sans-serif", fontSize: 18, color: "#27ae60", letterSpacing: 1 }}>{award.name}</div>
+                            </React.Fragment>
+                          ) : revealed ? (
+                            <React.Fragment>
+                              <div style={{ fontSize: 9, letterSpacing: 3, color: "#c9a227", marginBottom: 6 }}>◈ DECRYPTED</div>
+                              <div style={{ fontFamily: "'Bebas Neue', sans-serif", fontSize: 18, color: "#f0e6d2", letterSpacing: 1, marginBottom: 10 }}>{award.name}</div>
+                              <button onClick={() => claimAward(award.id)} style={{
+                                background: "#c9a22722", border: "1px solid #c9a227", color: "#c9a227",
+                                fontSize: 10, letterSpacing: 2, padding: "5px 14px", cursor: "pointer",
+                                fontFamily: "'Bebas Neue', sans-serif", borderRadius: 2,
+                              }}>CLAIM ASSET</button>
+                            </React.Fragment>
+                          ) : unlocked ? (
+                            <React.Fragment>
+                              <div style={{ fontSize: 9, letterSpacing: 3, color: "#c9a227", marginBottom: 8, animation: "pulse 2s ease infinite" }}>◉ READY TO DECRYPT</div>
+                              <button onClick={() => revealAward(award)} style={{
+                                background: "#c9a22722", border: "1px solid #c9a227", color: "#c9a227",
+                                fontSize: 11, letterSpacing: 3, padding: "8px 20px", cursor: "pointer",
+                                fontFamily: "'Bebas Neue', sans-serif", borderRadius: 2,
+                              }}>DECRYPT FILE</button>
+                            </React.Fragment>
+                          ) : (
+                            <React.Fragment>
+                              <div style={{ fontFamily: "'Bebas Neue', sans-serif", fontSize: 20, letterSpacing: 2, color: "#1a1f2e", marginBottom: 8, userSelect: "none" }}>██████████</div>
+                              <div style={{ fontSize: 9, letterSpacing: 2, color: "#2d3748" }}>{award.xpRequired.toLocaleString()} XP REQUIRED</div>
+                              <div style={{ width: "100%", marginTop: 4 }}><XPBar current={state.totalXP} max={award.xpRequired} color={tierColor} height={3} /></div>
+                            </React.Fragment>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Footer */}
+            <div style={{
+              marginTop: 40, paddingTop: 16, borderTop: "1px solid #1a1f2e",
+              display: "flex", justifyContent: "space-between", alignItems: "center",
+            }}>
+              <div style={{ fontSize: 9, color: "#2d3748", letterSpacing: 2 }}>AGENT BARRETT · REZERVE GROUP · {new Date().getFullYear()}</div>
+              <div style={{ display: "flex", gap: 8 }}>
+                <button onClick={() => { localStorage.removeItem(AUTH_KEY); window.location.reload(); }} style={{
+                  background: "transparent", border: "1px solid #2d3748", color: "#3d4a5c",
+                  fontSize: 9, letterSpacing: 2, padding: "4px 10px", cursor: "pointer",
+                  fontFamily: "'Bebas Neue', sans-serif", borderRadius: 2,
+                }}>LOCK</button>
+                <button onClick={resetAll} style={{
+                  background: "transparent", border: "1px solid #2d3748", color: "#3d4a5c",
+                  fontSize: 9, letterSpacing: 2, padding: "4px 10px", cursor: "pointer",
+                  fontFamily: "'Bebas Neue', sans-serif", borderRadius: 2,
+                }}>MEMORY WIPE</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    // ─── ROOT APP WITH AUTH ─────────────────────────────────
+    function App() {
+      const [authed, setAuthed] = useState(false);
+      useEffect(() => {
+        const auth = localStorage.getItem(AUTH_KEY);
+        if (auth) {
+          const elapsed = Date.now() - parseInt(auth);
+          if (elapsed < 24 * 60 * 60 * 1000) setAuthed(true);
+          else localStorage.removeItem(AUTH_KEY);
+        }
+      }, []);
+      if (!authed) return <PinGate onAuth={() => setAuthed(true)} />;
+      return <SecretAgentApp />;
+    }
+
+    ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+  </script>
+</body>
+</html>
